@@ -19,7 +19,10 @@
     <label for="usuario">Usuario</label>
     <input id="usuario" name="usuario" required autofocus autocomplete="username">
     <label for="clave">Contraseña</label>
-    <input id="clave" name="clave" type="password" required autocomplete="current-password">
+    <div class="pass-wrap">
+      <input id="clave" name="clave" type="password" required autocomplete="current-password">
+      <button type="button" class="pass-toggle" id="btnToggleClave" aria-label="Mostrar u ocultar contraseña" title="Mostrar u ocultar contraseña">Mostrar</button>
+    </div>
     <button class="btn primary block" type="submit">Entrar</button>
   </form>
 
