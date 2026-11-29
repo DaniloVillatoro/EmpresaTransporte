@@ -14,15 +14,13 @@ import java.sql.Time;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- *
- * @author Dell
- */
 public class HorarioDAO {
 
     public List<Horario> listarTodos() throws SQLException {
         List<Horario> lista = new ArrayList<>();
-        String sql = "SELECT IdHorario, IdRuta, IdBus, IdConductor, FechaSalida, HoraSalida, FechaLlegada, HoraLlegada, Estado FROM Horario";
+        String sql = "SELECT idhorario, idruta, idbus, idconductor, "
+                   + "fechasalida, horasalida, fechallegada, horallegada, estado "
+                   + "FROM horario ORDER BY fechasalida DESC, horasalida DESC";
 
         try (Connection conn = ConexionBD.obtenerConexion();
              PreparedStatement ps = conn.prepareStatement(sql);
@@ -30,24 +28,24 @@ public class HorarioDAO {
 
             while (rs.next()) {
                 Horario h = new Horario();
-                h.setIdHorario(rs.getInt("IdHorario"));
-                h.setIdRuta(rs.getInt("IdRuta"));
-                h.setIdBus(rs.getInt("IdBus"));
-                h.setIdConductor(rs.getInt("IdConductor"));
+                h.setIdHorario(rs.getInt("idhorario"));
+                h.setIdRuta(rs.getInt("idruta"));
+                h.setIdBus(rs.getInt("idbus"));
+                h.setIdConductor(rs.getInt("idconductor"));
 
-                Date fSalida = rs.getDate("FechaSalida");
+                Date fSalida = rs.getDate("fechasalida");
                 h.setFechaSalida(fSalida != null ? fSalida.toLocalDate() : null);
 
-                Time hSalida = rs.getTime("HoraSalida");
+                Time hSalida = rs.getTime("horasalida");
                 h.setHoraSalida(hSalida != null ? hSalida.toLocalTime() : null);
 
-                Date fLlegada = rs.getDate("FechaLlegada");
+                Date fLlegada = rs.getDate("fechallegada");
                 h.setFechaLlegada(fLlegada != null ? fLlegada.toLocalDate() : null);
 
-                Time hLlegada = rs.getTime("HoraLlegada");
+                Time hLlegada = rs.getTime("horallegada");
                 h.setHoraLlegada(hLlegada != null ? hLlegada.toLocalTime() : null);
 
-                h.setEstado(rs.getString("Estado"));
+                h.setEstado(rs.getString("estado"));
                 lista.add(h);
             }
         }
@@ -55,8 +53,9 @@ public class HorarioDAO {
     }
 
     public boolean insertar(Horario horario) throws SQLException {
-        String sql = "INSERT INTO Horario (IdRuta, IdBus, IdConductor, FechaSalida, HoraSalida, FechaLlegada, HoraLlegada, Estado) "
-                   + "VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
+        String sql = "INSERT INTO horario (idruta, idbus, idconductor, "
+                   + "fechasalida, horasalida, fechallegada, horallegada, estado) "
+                   + "VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING idhorario";
 
         try (Connection conn = ConexionBD.obtenerConexion();
              PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -68,14 +67,21 @@ public class HorarioDAO {
             ps.setTime(5, Time.valueOf(horario.getHoraSalida()));
             ps.setDate(6, Date.valueOf(horario.getFechaLlegada()));
             ps.setTime(7, Time.valueOf(horario.getHoraLlegada()));
-            ps.setString(8, horario.getEstado() != null ? horario.getEstado() : "Programado");
+            ps.setString(8, horario.getEstado() != null && !horario.getEstado().isBlank()
+                    ? horario.getEstado() : "Programado");
 
-            return ps.executeUpdate() > 0;
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    horario.setIdHorario(rs.getInt(1));
+                    return true;
+                }
+                return false;
+            }
         }
     }
 
     public boolean actualizarEstado(int id, String nuevoEstado) throws SQLException {
-        String sql = "UPDATE Horario SET Estado = ? WHERE IdHorario = ?";
+        String sql = "UPDATE horario SET estado = ? WHERE idhorario = ?";
         try (Connection conn = ConexionBD.obtenerConexion();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, nuevoEstado);
@@ -84,41 +90,46 @@ public class HorarioDAO {
         }
     }
 
-    /**
-     * Inserta el horario y, en la MISMA transaccion, crea la disponibilidad de
-     * cada asiento activo del bus (es lo que luego se vende en taquilla).
-     * @return el IdHorario generado
-     */
     public int insertarConDisponibilidad(Horario h) throws SQLException {
-        String sqlH = "INSERT INTO Horario (IdRuta, IdBus, IdConductor, FechaSalida, HoraSalida, FechaLlegada, HoraLlegada, Estado) "
-                    + "VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
-        String sqlD = "INSERT INTO Disponibilidad_Asiento (IdHorario, IdAsiento, Estado, FechaActualizacion) "
-                    + "SELECT ?, IdAsiento, 'Disponible', CURRENT_TIMESTAMP FROM Asiento WHERE IdBus = ? AND Estado = 'Disponible'";
+        String sqlH = "INSERT INTO horario (idruta, idbus, idconductor, "
+                    + "fechasalida, horasalida, fechallegada, horallegada, estado) "
+                    + "VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING idhorario";
+
+        String sqlD = "INSERT INTO disponibilidad_asiento (idhorario, idasiento, estado, fechaactualizacion) "
+            + "SELECT ?, idasiento, 'Disponible', CURRENT_TIMESTAMP "
+            + "FROM asiento WHERE idbus = ? AND estado = 'Disponible'";
+
         try (Connection conn = ConexionBD.obtenerConexion()) {
             conn.setAutoCommit(false);
-            try (PreparedStatement ps = conn.prepareStatement(sqlH, java.sql.Statement.RETURN_GENERATED_KEYS)) {
-                ps.setInt(1, h.getIdRuta());
-                ps.setInt(2, h.getIdBus());
-                ps.setInt(3, h.getIdConductor());
-                ps.setDate(4, java.sql.Date.valueOf(h.getFechaSalida()));
-                ps.setTime(5, java.sql.Time.valueOf(h.getHoraSalida()));
-                ps.setDate(6, java.sql.Date.valueOf(h.getFechaLlegada()));
-                ps.setTime(7, java.sql.Time.valueOf(h.getHoraLlegada()));
-                ps.setString(8, h.getEstado() != null ? h.getEstado() : "Programado");
-                ps.executeUpdate();
+            try {
                 int id;
-                try (ResultSet keys = ps.getGeneratedKeys()) {
-                    if (!keys.next()) {
-                        throw new SQLException("No se obtuvo el IdHorario generado.");
+                try (PreparedStatement ps = conn.prepareStatement(sqlH)) {
+                    ps.setInt(1, h.getIdRuta());
+                    ps.setInt(2, h.getIdBus());
+                    ps.setInt(3, h.getIdConductor());
+                    ps.setDate(4, Date.valueOf(h.getFechaSalida()));
+                    ps.setTime(5, Time.valueOf(h.getHoraSalida()));
+                    ps.setDate(6, Date.valueOf(h.getFechaLlegada()));
+                    ps.setTime(7, Time.valueOf(h.getHoraLlegada()));
+                    ps.setString(8, h.getEstado() != null && !h.getEstado().isBlank()
+                            ? h.getEstado() : "Programado");
+
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) {
+                            throw new SQLException("No se obtuvo el idhorario generado.");
+                        }
+                        id = rs.getInt(1);
                     }
-                    id = keys.getInt(1);
                 }
+
                 try (PreparedStatement pd = conn.prepareStatement(sqlD)) {
                     pd.setInt(1, id);
                     pd.setInt(2, h.getIdBus());
                     pd.executeUpdate();
                 }
+
                 conn.commit();
+                h.setIdHorario(id);
                 return id;
             } catch (SQLException e) {
                 conn.rollback();

@@ -3,25 +3,23 @@
  * Click nbfs://nbhost/SystemFileSystem/Templates/Classes/Class.java to edit this template
  */
 package com.mycompany.mavenproject3.dao;
+
 import com.mycompany.mavenproject3.modelo.Cliente;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
-/**
- *
- * @author Dell
- */
-
 
 public class ClienteDAO {
 
     public List<Cliente> listarTodos() throws SQLException {
         List<Cliente> lista = new ArrayList<>();
-        String sql = "SELECT IdCliente, Nombre, Apellido, Identidad, Telefono, Correo, Direccion, FechaRegistro, Estado FROM Cliente";
+        String sql = "SELECT idcliente, nombre, apellido, identidad, telefono, correo, direccion, fecharegistro, estado "
+                   + "FROM cliente ORDER BY nombre, apellido";
 
         try (Connection conn = ConexionBD.obtenerConexion();
              PreparedStatement ps = conn.prepareStatement(sql);
@@ -29,18 +27,18 @@ public class ClienteDAO {
 
             while (rs.next()) {
                 Cliente c = new Cliente();
-                c.setIdCliente(rs.getInt("IdCliente"));
-                c.setNombre(rs.getString("Nombre"));
-                c.setApellido(rs.getString("Apellido"));
-                c.setIdentidad(rs.getString("Identidad"));
-                c.setTelefono(rs.getString("Telefono"));
-                c.setCorreo(rs.getString("Correo"));
-                c.setDireccion(rs.getString("Direccion"));
+                c.setIdCliente(rs.getInt("idcliente"));
+                c.setNombre(rs.getString("nombre"));
+                c.setApellido(rs.getString("apellido"));
+                c.setIdentidad(rs.getString("identidad"));
+                c.setTelefono(rs.getString("telefono"));
+                c.setCorreo(rs.getString("correo"));
+                c.setDireccion(rs.getString("direccion"));
 
-                Timestamp ts = rs.getTimestamp("FechaRegistro");
+                Timestamp ts = rs.getTimestamp("fecharegistro");
                 c.setFechaRegistro(ts != null ? ts.toLocalDateTime() : null);
 
-                c.setEstado(rs.getString("Estado"));
+                c.setEstado(rs.getString("estado"));
                 lista.add(c);
             }
         }
@@ -48,8 +46,8 @@ public class ClienteDAO {
     }
 
     public boolean insertar(Cliente cliente) throws SQLException {
-        String sql = "INSERT INTO Cliente (Nombre, Apellido, Identidad, Telefono, Correo, Direccion, FechaRegistro, Estado) "
-                   + "VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
+        String sql = "INSERT INTO cliente (nombre, apellido, identidad, telefono, correo, direccion, fecharegistro, estado) "
+                   + "VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING idcliente";
 
         try (Connection conn = ConexionBD.obtenerConexion();
              PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -64,17 +62,24 @@ public class ClienteDAO {
             if (cliente.getFechaRegistro() != null) {
                 ps.setTimestamp(7, Timestamp.valueOf(cliente.getFechaRegistro()));
             } else {
-                ps.setTimestamp(7, Timestamp.valueOf(java.time.LocalDateTime.now()));
+                ps.setTimestamp(7, Timestamp.valueOf(LocalDateTime.now()));
             }
 
-            ps.setString(8, cliente.getEstado() != null ? cliente.getEstado() : "Activo");
+            ps.setString(8, cliente.getEstado() != null && !cliente.getEstado().isBlank()
+                    ? cliente.getEstado() : "Activo");
 
-            return ps.executeUpdate() > 0;
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    cliente.setIdCliente(rs.getInt(1));
+                    return true;
+                }
+                return false;
+            }
         }
     }
-    
-     public boolean actualizarEstado(int id, String nuevoEstado) throws SQLException {
-        String sql = "UPDATE Cliente SET Estado = ? WHERE IdCliente = ?";
+
+    public boolean actualizarEstado(int id, String nuevoEstado) throws SQLException {
+        String sql = "UPDATE cliente SET estado = ? WHERE idcliente = ?";
         try (Connection conn = ConexionBD.obtenerConexion();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, nuevoEstado);

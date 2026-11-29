@@ -12,7 +12,6 @@ import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 
 public class VistaDAO {
 
@@ -45,8 +44,12 @@ public class VistaDAO {
 
     public Fila indicadores() throws SQLException {
         String sql = "SELECT "
-                + "(SELECT COUNT(*) FROM Boleto WHERE Estado = 'Pagado' AND CAST(FechaCompra AS date) = CURRENT_DATE) AS boletoshoy, "
-                + "(SELECT COALESCE(SUM(Precio), 0) FROM Boleto WHERE Estado = 'Pagado' AND CAST(FechaCompra AS date) = CURRENT_DATE) AS ventashoy, "
+                + "(SELECT COUNT(*) FROM Boleto "
+                + " WHERE (FechaCompra AT TIME ZONE 'America/Tegucigalpa')::date = (NOW() AT TIME ZONE 'America/Tegucigalpa')::date "
+                + "   AND LOWER(COALESCE(Estado, '')) NOT IN ('anulado', 'reembolsado', 'cancelado')) AS boletoshoy, "
+                + "(SELECT COALESCE(SUM(Precio), 0) FROM Boleto "
+                + " WHERE (FechaCompra AT TIME ZONE 'America/Tegucigalpa')::date = (NOW() AT TIME ZONE 'America/Tegucigalpa')::date "
+                + "   AND LOWER(COALESCE(Estado, '')) NOT IN ('anulado', 'reembolsado', 'cancelado')) AS ventashoy, "
                 + "(SELECT COUNT(*) FROM Bus WHERE Estado = 'En ruta') AS busesenruta, "
                 + "(SELECT COUNT(*) FROM Bus WHERE Estado = 'Mantenimiento') AS enmantenimiento";
         List<Fila> res = consultar(sql);
@@ -54,9 +57,14 @@ public class VistaDAO {
     }
 
     public List<Fila> ventasSemana() throws SQLException {
-        String sql = "SELECT TO_CHAR(d.dia, 'DD/MM') AS dia, COALESCE(SUM(b.Precio), 0) AS total "
-                + "FROM generate_series((CURRENT_DATE - INTERVAL '6 days')::date, CURRENT_DATE, INTERVAL '1 day') AS d(dia) "
-                + "LEFT JOIN Boleto b ON CAST(b.FechaCompra AS date) = d.dia AND b.Estado = 'Pagado' "
+        String sql = "WITH hoy_hn AS ( "
+                + "  SELECT (NOW() AT TIME ZONE 'America/Tegucigalpa')::date AS fecha_hoy "
+                + ") "
+                + "SELECT TO_CHAR(d.dia, 'DD/MM') AS dia, COALESCE(SUM(b.Precio), 0) AS total "
+                + "FROM hoy_hn h "
+                + "CROSS JOIN generate_series((h.fecha_hoy - INTERVAL '6 days')::date, h.fecha_hoy, INTERVAL '1 day') AS d(dia) "
+                + "LEFT JOIN Boleto b ON (b.FechaCompra AT TIME ZONE 'America/Tegucigalpa')::date = d.dia "
+                + "  AND LOWER(COALESCE(b.Estado, '')) NOT IN ('anulado', 'reembolsado', 'cancelado') "
                 + "GROUP BY d.dia ORDER BY d.dia";
         return consultar(sql);
     }
@@ -171,7 +179,7 @@ public class VistaDAO {
                 + "ORDER BY m.Fecha DESC, m.IdMantenimiento DESC";
         return consultar(sql);
     }
-    
+
     public List<Fila> conductores() throws SQLException {
         String sql = "SELECT idconductor AS id, "
                 + "(nombre || ' ' || apellido) AS nombre, "

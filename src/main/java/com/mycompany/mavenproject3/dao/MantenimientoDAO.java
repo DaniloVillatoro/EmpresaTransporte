@@ -3,6 +3,7 @@
  * Click nbfs://nbhost/SystemFileSystem/Templates/Classes/Class.java to edit this template
  */
 package com.mycompany.mavenproject3.dao;
+
 import com.mycompany.mavenproject3.modelo.Mantenimiento;
 import java.math.BigDecimal;
 import java.sql.Connection;
@@ -13,18 +14,13 @@ import java.sql.SQLException;
 import java.sql.Types;
 import java.util.ArrayList;
 import java.util.List;
-/**
- *
- * @author Dell
- */
-
 
 public class MantenimientoDAO {
 
     public List<Mantenimiento> listarTodos() throws SQLException {
         List<Mantenimiento> lista = new ArrayList<>();
-        String sql = "SELECT IdMantenimiento, IdBus, IdEmpleado, Fecha, Tipo, Descripcion, "
-                   + "Kilometraje, Costo, Estado FROM Mantenimiento";
+        String sql = "SELECT idmantenimiento, idbus, idempleado, fecha, tipo, descripcion, "
+                   + "kilometraje, costo, estado FROM mantenimiento ORDER BY fecha DESC, idmantenimiento DESC";
 
         try (Connection conn = ConexionBD.obtenerConexion();
              PreparedStatement ps = conn.prepareStatement(sql);
@@ -32,23 +28,23 @@ public class MantenimientoDAO {
 
             while (rs.next()) {
                 Mantenimiento m = new Mantenimiento();
-                m.setIdMantenimiento(rs.getInt("IdMantenimiento"));
-                m.setIdBus(rs.getInt("IdBus"));
+                m.setIdMantenimiento(rs.getInt("idmantenimiento"));
+                m.setIdBus(rs.getInt("idbus"));
 
-                int idEmp = rs.getInt("IdEmpleado");
+                int idEmp = rs.getInt("idempleado");
                 m.setIdEmpleado(rs.wasNull() ? null : idEmp);
 
-                Date fecha = rs.getDate("Fecha");
+                Date fecha = rs.getDate("fecha");
                 m.setFecha(fecha != null ? fecha.toLocalDate() : null);
 
-                m.setTipo(rs.getString("Tipo"));
-                m.setDescripcion(rs.getString("Descripcion"));
+                m.setTipo(rs.getString("tipo"));
+                m.setDescripcion(rs.getString("descripcion"));
 
-                int km = rs.getInt("Kilometraje");
+                int km = rs.getInt("kilometraje");
                 m.setKilometraje(rs.wasNull() ? null : km);
 
-                m.setCosto(rs.getBigDecimal("Costo"));
-                m.setEstado(rs.getString("Estado"));
+                m.setCosto(rs.getBigDecimal("costo"));
+                m.setEstado(rs.getString("estado"));
                 lista.add(m);
             }
         }
@@ -56,8 +52,8 @@ public class MantenimientoDAO {
     }
 
     public boolean insertar(Mantenimiento m) throws SQLException {
-        String sql = "INSERT INTO Mantenimiento (IdBus, IdEmpleado, Fecha, Tipo, Descripcion, "
-                   + "Kilometraje, Costo, Estado) VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
+        String sql = "INSERT INTO mantenimiento (idbus, idempleado, fecha, tipo, descripcion, "
+                   + "kilometraje, costo, estado) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING idmantenimiento";
 
         try (Connection conn = ConexionBD.obtenerConexion();
              PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -81,33 +77,44 @@ public class MantenimientoDAO {
             }
 
             ps.setBigDecimal(7, m.getCosto() != null ? m.getCosto() : BigDecimal.ZERO);
-            ps.setString(8, m.getEstado() != null ? m.getEstado() : "Pendiente");
+            ps.setString(8, m.getEstado() != null && !m.getEstado().isBlank()
+                    ? m.getEstado() : "Pendiente");
 
-            return ps.executeUpdate() > 0;
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    m.setIdMantenimiento(rs.getInt(1));
+                    return true;
+                }
+                return false;
+            }
         }
     }
-    
+
     public boolean cambiarEstado(int idMantenimiento, String nuevoEstado) throws SQLException {
         try (Connection conn = ConexionBD.obtenerConexion()) {
             conn.setAutoCommit(false);
             try {
                 int filas;
                 try (PreparedStatement ps = conn.prepareStatement(
-                        "UPDATE Mantenimiento SET Estado = ? WHERE IdMantenimiento = ?")) {
+                        "UPDATE mantenimiento SET estado = ? WHERE idmantenimiento = ?")) {
                     ps.setString(1, nuevoEstado);
                     ps.setInt(2, idMantenimiento);
                     filas = ps.executeUpdate();
                 }
+
                 String estadoBus = "En proceso".equals(nuevoEstado) ? "Mantenimiento"
                                  : "Finalizado".equals(nuevoEstado) ? "Disponible" : null;
+
                 if (estadoBus != null) {
                     try (PreparedStatement pb = conn.prepareStatement(
-                            "UPDATE Bus SET Estado = ? WHERE IdBus = (SELECT IdBus FROM Mantenimiento WHERE IdMantenimiento = ?)")) {
+                            "UPDATE bus SET estado = ? WHERE idbus = "
+                            + "(SELECT idbus FROM mantenimiento WHERE idmantenimiento = ?)")) {
                         pb.setString(1, estadoBus);
                         pb.setInt(2, idMantenimiento);
                         pb.executeUpdate();
                     }
                 }
+
                 conn.commit();
                 return filas > 0;
             } catch (SQLException e) {

@@ -4,6 +4,7 @@
  */
 package com.mycompany.mavenproject3.resources;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.mycompany.mavenproject3.dao.BoletoDAO;
 import com.mycompany.mavenproject3.dao.ClienteDAO;
 import com.mycompany.mavenproject3.dao.VistaDAO;
@@ -40,7 +41,11 @@ public class BoletoResource {
     private final ClienteDAO clienteDAO = new ClienteDAO();
     private final VistaDAO vistaDAO = new VistaDAO();
 
+    @JsonIgnoreProperties(ignoreUnknown = true)
     public static class VentaRequest {
+        public String accion;
+        public Integer idBoleto;
+        public String codigoBoleto;
         public int idHorario;
         public int idCliente;
         public int idDisponibilidad;
@@ -84,7 +89,8 @@ public class BoletoResource {
 
             return Response.ok(data).build();
         } catch (SQLException e) {
-            return errorJson(Response.Status.INTERNAL_SERVER_ERROR, "Error de BD al cargar boletos: " + e.getMessage());
+            return errorJson(Response.Status.INTERNAL_SERVER_ERROR,
+                    "Error de BD al cargar boletos: " + e.getMessage());
         }
     }
 
@@ -98,18 +104,42 @@ public class BoletoResource {
             List<Fila> asientos = vistaDAO.asientosDeHorario(idHorario);
             return Response.ok(asientos).build();
         } catch (SQLException e) {
-            return errorJson(Response.Status.INTERNAL_SERVER_ERROR, "Error de BD al cargar asientos: " + e.getMessage());
+            return errorJson(Response.Status.INTERNAL_SERVER_ERROR,
+                    "Error de BD al cargar asientos: " + e.getMessage());
         }
     }
 
     @POST
     public Response venderBoleto(VentaRequest req, @Context HttpServletRequest request) {
+        if (req != null && "anular".equalsIgnoreCase(req.accion)) {
+            boolean tieneId = req.idBoleto != null && req.idBoleto > 0;
+            boolean tieneCodigo = req.codigoBoleto != null && !req.codigoBoleto.isBlank();
+            if (!tieneId && !tieneCodigo) {
+                return errorJson(Response.Status.BAD_REQUEST, "Indica el boleto a anular.");
+            }
+            try {
+                boolean anulado = boletoDAO.anularBoleto(req.idBoleto, req.codigoBoleto);
+                if (!anulado) {
+                    return errorJson(Response.Status.BAD_REQUEST,
+                            "No se pudo anular el boleto (verifica que no esté ya anulado/reembolsado).");
+                }
+                Map<String, Object> resp = new HashMap<>();
+                resp.put("mensaje", "Boleto anulado correctamente.");
+                return Response.ok(resp).build();
+            } catch (SQLException e) {
+                return errorJson(Response.Status.INTERNAL_SERVER_ERROR,
+                        "Error de BD al anular boleto: " + e.getMessage());
+            }
+        }
+
         int dispId = (req != null)
                 ? (req.idDisponibilidad > 0 ? req.idDisponibilidad : (req.idAsiento != null ? req.idAsiento : 0))
                 : 0;
 
-        if (req == null || req.idCliente <= 0 || dispId <= 0 || req.precio == null || req.precio.compareTo(BigDecimal.ZERO) <= 0) {
-            return errorJson(Response.Status.BAD_REQUEST, "Completa horario, cliente, asiento y un precio válido.");
+        if (req == null || req.idCliente <= 0 || dispId <= 0
+                || req.precio == null || req.precio.compareTo(BigDecimal.ZERO) <= 0) {
+            return errorJson(Response.Status.BAD_REQUEST,
+                    "Completa horario, cliente, asiento y un precio válido.");
         }
 
         try {
@@ -129,20 +159,24 @@ public class BoletoResource {
             b.setIdEmpleado(idEmpleado);
             b.setFechaCompra(LocalDateTime.now());
             b.setPrecio(req.precio);
-            b.setMetodoCompra(req.metodoPago != null && !req.metodoPago.isBlank() ? req.metodoPago.trim() : "Efectivo");
+            b.setMetodoCompra("Taquilla");
             b.setEstado("Pagado");
 
-            boolean ok = boletoDAO.registrarBoletoConAsiento(b, "Ocupado");
+            boolean ok = boletoDAO.registrarBoletoConAsientoYPago(
+                    b, "Ocupado", req.metodoPago, req.referencia);
             if (!ok) {
-                return errorJson(Response.Status.BAD_REQUEST, "No se pudo emitir el boleto o actualizar el asiento.");
+                return errorJson(Response.Status.BAD_REQUEST,
+                        "No se pudo emitir el boleto, actualizar el asiento o registrar el pago.");
             }
 
             Map<String, Object> resp = new HashMap<>();
-            resp.put("mensaje", "Boleto " + codigo + " emitido correctamente.");
+            resp.put("mensaje", "Boleto " + codigo + " emitido y pago registrado correctamente.");
             resp.put("codigoBoleto", codigo);
+            resp.put("idBoleto", b.getIdBoleto());
             return Response.status(Response.Status.CREATED).entity(resp).build();
         } catch (SQLException e) {
-            return errorJson(Response.Status.INTERNAL_SERVER_ERROR, "Error de BD al emitir boleto: " + e.getMessage());
+            return errorJson(Response.Status.INTERNAL_SERVER_ERROR,
+                    "Error de BD al emitir boleto: " + e.getMessage());
         }
     }
 

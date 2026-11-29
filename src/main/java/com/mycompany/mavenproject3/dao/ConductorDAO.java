@@ -3,6 +3,7 @@
  * Click nbfs://nbhost/SystemFileSystem/Templates/Classes/Class.java to edit this template
  */
 package com.mycompany.mavenproject3.dao;
+
 import com.mycompany.mavenproject3.modelo.Conductor;
 import java.sql.Connection;
 import java.sql.Date;
@@ -11,50 +12,13 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
-/**
- *
- * @author Dell
- */
-
 
 public class ConductorDAO {
 
-    public List<Conductor> listarTodos() throws SQLException {
-        List<Conductor> lista = new ArrayList<>();
-        String sql = "SELECT IdConductor, Nombre, Apellido, Identidad, Telefono, Direccion, "
-                   + "Licencia, FechaVencimientoLicencia, FechaContratacion, Estado FROM Conductor";
-
-        try (Connection conn = ConexionBD.obtenerConexion();
-             PreparedStatement ps = conn.prepareStatement(sql);
-             ResultSet rs = ps.executeQuery()) {
-
-            while (rs.next()) {
-                Conductor c = new Conductor();
-                c.setIdConductor(rs.getInt("IdConductor"));
-                c.setNombre(rs.getString("Nombre"));
-                c.setApellido(rs.getString("Apellido"));
-                c.setIdentidad(rs.getString("Identidad"));
-                c.setTelefono(rs.getString("Telefono"));
-                c.setDireccion(rs.getString("Direccion"));
-                c.setLicencia(rs.getString("Licencia"));
-
-                Date fVenc = rs.getDate("FechaVencimientoLicencia");
-                c.setFechaVencimientoLicencia(fVenc != null ? fVenc.toLocalDate() : null);
-
-                Date fCont = rs.getDate("FechaContratacion");
-                c.setFechaContratacion(fCont != null ? fCont.toLocalDate() : null);
-
-                c.setEstado(rs.getString("Estado"));
-                lista.add(c);
-            }
-        }
-        return lista;
-    }
-
     public boolean insertar(Conductor conductor) throws SQLException {
-        String sql = "INSERT INTO Conductor (Nombre, Apellido, Identidad, Telefono, Direccion, "
-                   + "Licencia, FechaVencimientoLicencia, FechaContratacion, Estado) "
-                   + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
+        String sql = "INSERT INTO conductor (nombre, apellido, identidad, telefono, direccion, "
+                   + "licencia, fechavencimientolicencia, fechacontratacion, estado) "
+                   + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING idconductor";
 
         try (Connection conn = ConexionBD.obtenerConexion();
              PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -65,22 +29,142 @@ public class ConductorDAO {
             ps.setString(4, conductor.getTelefono());
             ps.setString(5, conductor.getDireccion());
             ps.setString(6, conductor.getLicencia());
-            ps.setDate(7, Date.valueOf(conductor.getFechaVencimientoLicencia()));
+            ps.setDate(7, conductor.getFechaVencimientoLicencia() != null
+                    ? Date.valueOf(conductor.getFechaVencimientoLicencia()) : null);
             ps.setDate(8, conductor.getFechaContratacion() != null
-                    ? Date.valueOf(conductor.getFechaContratacion())
-                    : Date.valueOf(java.time.LocalDate.now()));
-            ps.setString(9, conductor.getEstado() != null ? conductor.getEstado() : "Activo");
+                    ? Date.valueOf(conductor.getFechaContratacion()) : null);
+            ps.setString(9, conductor.getEstado() != null && !conductor.getEstado().isBlank()
+                    ? conductor.getEstado() : "Activo");
+
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    conductor.setIdConductor(rs.getInt(1));
+                    return true;
+                }
+                return false;
+            }
+        }
+    }
+
+    public List<Conductor> listarTodos() throws SQLException {
+        List<Conductor> lista = new ArrayList<>();
+        String sql = "SELECT idconductor, nombre, apellido, identidad, telefono, direccion, "
+                   + "licencia, fechavencimientolicencia, fechacontratacion, estado "
+                   + "FROM conductor ORDER BY nombre, apellido";
+
+        try (Connection conn = ConexionBD.obtenerConexion();
+             PreparedStatement ps = conn.prepareStatement(sql);
+             ResultSet rs = ps.executeQuery()) {
+
+            while (rs.next()) {
+                Conductor c = new Conductor();
+                c.setIdConductor(rs.getInt("idconductor"));
+                c.setNombre(rs.getString("nombre"));
+                c.setApellido(rs.getString("apellido"));
+                c.setIdentidad(rs.getString("identidad"));
+                c.setTelefono(rs.getString("telefono"));
+                c.setDireccion(rs.getString("direccion"));
+                c.setLicencia(rs.getString("licencia"));
+
+                Date vence = rs.getDate("fechavencimientolicencia");
+                if (vence != null) {
+                    c.setFechaVencimientoLicencia(vence.toLocalDate());
+                }
+
+                Date contratado = rs.getDate("fechacontratacion");
+                if (contratado != null) {
+                    c.setFechaContratacion(contratado.toLocalDate());
+                }
+
+                c.setEstado(rs.getString("estado"));
+                lista.add(c);
+            }
+        }
+        return lista;
+    }
+
+    public Conductor buscarPorId(int idConductor) throws SQLException {
+        String sql = "SELECT idconductor, nombre, apellido, identidad, telefono, direccion, "
+                   + "licencia, fechavencimientolicencia, fechacontratacion, estado "
+                   + "FROM conductor WHERE idconductor = ?";
+
+        try (Connection conn = ConexionBD.obtenerConexion();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+
+            ps.setInt(1, idConductor);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    Conductor c = new Conductor();
+                    c.setIdConductor(rs.getInt("idconductor"));
+                    c.setNombre(rs.getString("nombre"));
+                    c.setApellido(rs.getString("apellido"));
+                    c.setIdentidad(rs.getString("identidad"));
+                    c.setTelefono(rs.getString("telefono"));
+                    c.setDireccion(rs.getString("direccion"));
+                    c.setLicencia(rs.getString("licencia"));
+
+                    Date vence = rs.getDate("fechavencimientolicencia");
+                    if (vence != null) {
+                        c.setFechaVencimientoLicencia(vence.toLocalDate());
+                    }
+
+                    Date contratado = rs.getDate("fechacontratacion");
+                    if (contratado != null) {
+                        c.setFechaContratacion(contratado.toLocalDate());
+                    }
+
+                    c.setEstado(rs.getString("estado"));
+                    return c;
+                }
+            }
+        }
+        return null;
+    }
+
+    public boolean actualizar(Conductor conductor) throws SQLException {
+        String sql = "UPDATE conductor SET nombre = ?, apellido = ?, identidad = ?, telefono = ?, "
+                   + "direccion = ?, licencia = ?, fechavencimientolicencia = ?, "
+                   + "fechacontratacion = ?, estado = ? WHERE idconductor = ?";
+
+        try (Connection conn = ConexionBD.obtenerConexion();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+
+            ps.setString(1, conductor.getNombre());
+            ps.setString(2, conductor.getApellido());
+            ps.setString(3, conductor.getIdentidad());
+            ps.setString(4, conductor.getTelefono());
+            ps.setString(5, conductor.getDireccion());
+            ps.setString(6, conductor.getLicencia());
+            ps.setDate(7, conductor.getFechaVencimientoLicencia() != null
+                    ? Date.valueOf(conductor.getFechaVencimientoLicencia()) : null);
+            ps.setDate(8, conductor.getFechaContratacion() != null
+                    ? Date.valueOf(conductor.getFechaContratacion()) : null);
+            ps.setString(9, conductor.getEstado());
+            ps.setInt(10, conductor.getIdConductor());
 
             return ps.executeUpdate() > 0;
         }
     }
-    
-    public boolean actualizarEstado(int id, String nuevoEstado) throws SQLException {
-        String sql = "UPDATE Conductor SET Estado = ? WHERE IdConductor = ?";
+
+    public boolean actualizarEstado(int idConductor, String estado) throws SQLException {
+        String sql = "UPDATE conductor SET estado = ? WHERE idconductor = ?";
+
         try (Connection conn = ConexionBD.obtenerConexion();
              PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setString(1, nuevoEstado);
-            ps.setInt(2, id);
+
+            ps.setString(1, estado);
+            ps.setInt(2, idConductor);
+            return ps.executeUpdate() > 0;
+        }
+    }
+
+    public boolean eliminar(int idConductor) throws SQLException {
+        String sql = "DELETE FROM conductor WHERE idconductor = ?";
+
+        try (Connection conn = ConexionBD.obtenerConexion();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+
+            ps.setInt(1, idConductor);
             return ps.executeUpdate() > 0;
         }
     }
