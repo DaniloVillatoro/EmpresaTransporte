@@ -45,14 +45,5 @@ const CONFIG = {
       document.body.appendChild(btn);
     }
 
-    const inputClave = document.getElementById("clave");
-    const btnClave = document.getElementById("btnToggleClave");
-    if (inputClave && btnClave) {
-      btnClave.addEventListener("click", function () {
-        const esPassword = inputClave.type === "password";
-        inputClave.type = esPassword ? "text" : "password";
-        btnClave.textContent = esPassword ? "Ocultar" : "Mostrar";
-      });
-    }
   });
 })();
